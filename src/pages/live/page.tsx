@@ -9,6 +9,7 @@ import { getSymbolName } from '../../constants/symbolNames';
 import { apiClient } from '../../api/apiClient';
 import { useEnterConfirm } from '../../hooks/useEnterConfirm';
 import SymbolPicker from '../../components/SymbolPicker';
+import RealtimeGainersCard from './RealtimeGainersCard';
 import { getUser, userUpdate } from '../../api/userApi';
 import {
   getExecuteOnOff,
@@ -1174,6 +1175,9 @@ export default function Live() {
             }
           </button>
         </div>}
+
+        {/* 실시간 급상승 — KIS 등락률 순위(조회 전용, ON/OFF는 누르는 즉시 저장) */}
+        <RealtimeGainersCard sessionList={sessionList} />
 
         {/* 진행 섹션 */}
         <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">

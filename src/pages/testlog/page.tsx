@@ -14,6 +14,7 @@ import SymbolPicker from '../../components/SymbolPicker';
 import { backfillRecommendFromBriefing, categoryLabel, getRecommendSymbols, kstToday, recommendStrengthInfo } from '../../api/symbolApi';
 import type { RecommendBackfillResult } from '../../api/symbolApi';
 import type { RecommendSymbol } from '../../types/index';
+import FollowThroughPanel from './FollowThroughPanel';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -55,6 +56,31 @@ function parseBuyEvents(t: BacktestTrade): BuyEvent[] {
   }
 }
 
+// 기간 종료 시 청산 안 된 보유분(포트폴리오 백테스트, 강제청산 꺼진 세션의 이월분) — 수익률(returnPct)엔 이 평가손익이 포함됨
+interface OpenPosition {
+  symbol:           string;
+  direction:        string;
+  entryTime:        string;
+  lastTime:         string | null;  // 평가 기준 시각(마지막 봉), 그날 데이터 없으면 null(진입가로 평가)
+  entryPrice:       number;
+  lastPrice:        number;
+  shares:           number;
+  addCount:         number;
+  positionSizePct:  number;
+  unrealizedPct:    number;
+  unrealizedAmount: number;
+}
+
+function parseOpenPositions(r: BacktestResult): OpenPosition[] {
+  if (!r.openPositions) return [];
+  try {
+    const list = JSON.parse(r.openPositions);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
 interface BacktestResult {
   id:               number;
   userUid:          string;
@@ -71,6 +97,7 @@ interface BacktestResult {
   mddPct:           number;
   sharpe:           number | null;
   sharpeNote:       string | null;
+  openPositions?:   string | null;  // JSON 문자열(OpenPosition[]) — 2026-11-09 이전 결과·미청산 없음이면 null
   strategyTitle?:   string | null;
   createdAt:        string;
   trades?:          BacktestTrade[];
@@ -283,6 +310,8 @@ function TradeDetailModal({ result, compResults, compPage, compTotalPage, compTo
   onClose:          () => void;
 }) {
   const allTrades = result.trades ?? [];
+  const openPositions = parseOpenPositions(result);
+  const openPnl = openPositions.reduce((sum, p) => sum + Number(p.unrealizedAmount), 0);
   const [showCompare, setShowCompare] = useState(false);
   const [compareTarget, setCompareTarget] = useState<BacktestResult | null>(null);
   const [symbolFilter, setSymbolFilter] = useState<string | null>(null);
@@ -574,6 +603,64 @@ function TradeDetailModal({ result, compResults, compPage, compTotalPage, compTo
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+
+        {/* 기간 종료 시 보유 중(미청산) — 거래 내역엔 청산된 거래만 있어서, 이 평가손익이 수익률에만 들어가고 안 보이던 문제 */}
+        {openPositions.length > 0 && (
+          <div className="px-6 pt-4 space-y-2">
+            <h3 className="text-sm font-semibold text-zinc-300">
+              기간 종료 시 보유 중 ({openPositions.length}종목 · 평가손익{' '}
+              <span className={openPnl >= 0 ? 'text-teal-400' : 'text-red-400'}>
+                {openPnl >= 0 ? '+' : ''}{Math.round(openPnl).toLocaleString()}원
+              </span>)
+            </h3>
+            <div className="overflow-x-auto rounded-xl border border-amber-500/30">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-zinc-700 bg-amber-500/5">
+                    <th className="text-left px-3 py-2 text-zinc-400 font-medium whitespace-nowrap">종목</th>
+                    <th className="text-left px-3 py-2 text-zinc-400 font-medium whitespace-nowrap">방향</th>
+                    <th className="text-left px-3 py-2 text-zinc-400 font-medium whitespace-nowrap">진입 시각</th>
+                    <th className="text-left px-3 py-2 text-zinc-400 font-medium whitespace-nowrap">평가 시각</th>
+                    <th className="text-right px-3 py-2 text-zinc-400 font-medium whitespace-nowrap">진입가</th>
+                    <th className="text-right px-3 py-2 text-zinc-400 font-medium whitespace-nowrap">평가가</th>
+                    <th className="text-right px-3 py-2 text-zinc-400 font-medium whitespace-nowrap">수량</th>
+                    <th className="text-right px-3 py-2 text-zinc-400 font-medium whitespace-nowrap">비중</th>
+                    <th className="text-right px-3 py-2 text-zinc-400 font-medium whitespace-nowrap">평가수익률</th>
+                    <th className="text-right px-3 py-2 text-zinc-400 font-medium whitespace-nowrap">평가손익</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800">
+                  {openPositions.map((p, i) => (
+                    <tr key={`${p.symbol}-${i}`}>
+                      <td className="px-3 py-2.5 text-zinc-200 whitespace-nowrap">{p.symbol}</td>
+                      <td className="px-3 py-2.5 text-zinc-400 whitespace-nowrap">
+                        {p.direction === 'BULLISH' ? '불타기' : p.direction === 'PULLBACK' ? '눌림목' : p.direction === 'DAYLOW' ? '당일저점' : p.direction}
+                        {p.addCount > 0 ? ` (+${p.addCount})` : ''}
+                      </td>
+                      <td className="px-3 py-2.5 text-zinc-400 whitespace-nowrap">{p.entryTime}</td>
+                      <td className="px-3 py-2.5 text-zinc-400 whitespace-nowrap">{p.lastTime ?? '-'}</td>
+                      <td className="px-3 py-2.5 text-right text-zinc-300">{Number(p.entryPrice).toLocaleString()}</td>
+                      <td className="px-3 py-2.5 text-right text-zinc-300">{Number(p.lastPrice).toLocaleString()}</td>
+                      <td className="px-3 py-2.5 text-right text-zinc-300">{p.shares}</td>
+                      <td className="px-3 py-2.5 text-right text-zinc-400">{Number(p.positionSizePct).toFixed(1)}%</td>
+                      <td className={`px-3 py-2.5 text-right font-medium ${Number(p.unrealizedPct) >= 0 ? 'text-teal-400' : 'text-red-400'}`}>
+                        {Number(p.unrealizedPct) >= 0 ? '+' : ''}{Number(p.unrealizedPct).toFixed(3)}%
+                      </td>
+                      <td className={`px-3 py-2.5 text-right whitespace-nowrap ${Number(p.unrealizedAmount) >= 0 ? 'text-teal-400' : 'text-red-400'}`}>
+                        {Number(p.unrealizedAmount) >= 0 ? '+' : ''}{Math.round(Number(p.unrealizedAmount)).toLocaleString()}원
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs text-zinc-500">
+              강제청산이 꺼진 세션은 장 마감에 팔지 않고 다음 날로 넘깁니다. 이 보유분은 마지막 봉 종가로 평가해 전체 수익률에
+              포함되지만, 아직 청산 전이라 아래 거래 내역과 승률에는 없습니다(평가손익엔 매도 비용 미포함).
+              전체 수익률 ≈ 청산된 거래 손익 + 이 평가손익.
+            </p>
           </div>
         )}
 
@@ -1462,6 +1549,9 @@ export default function TestLog() {
             }
           </button>
         </div>}
+
+        {/* 급상승 추적 — 장중 5분 기록으로 5분 급상승 종목의 이후 흐름 확인(조회 전용) */}
+        <FollowThroughPanel />
 
         {/* Backtest Result Board */}
         <div className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden">
