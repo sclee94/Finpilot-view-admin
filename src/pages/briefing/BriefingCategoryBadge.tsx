@@ -3,6 +3,7 @@ import { briefingCategoryLabel } from '../../api/briefingApi';
 const CATEGORY_BADGE: Record<string, string> = {
   MORNING:     'bg-amber-500/15 text-amber-400',
   EVENING:     'bg-indigo-500/15 text-indigo-400',
+  DAWN:        'bg-sky-500/15 text-sky-400',
   AFTER_CLOSE: 'bg-teal-500/15 text-teal-400',
 };
 

@@ -10,6 +10,7 @@ import { apiClient } from '../../api/apiClient';
 import { useEnterConfirm } from '../../hooks/useEnterConfirm';
 import SymbolPicker from '../../components/SymbolPicker';
 import RealtimeGainersCard from './RealtimeGainersCard';
+import PremarketCard from './PremarketCard';
 import { getUser, userUpdate } from '../../api/userApi';
 import {
   getExecuteOnOff,
@@ -1091,14 +1092,14 @@ export default function Live() {
           </div>
 
           {/* 하락 예상 종목 — 추천세션은 만들지 않고, 오늘 하루 모든 세션(추천/직접 생성, 보유 여부 무관)에서
-              신규매수·추가매수를 막는다. 이미 보유 중이면 매도는 기존 익절/손절 규칙 그대로(강제 매도 아님). */}
+              신규매수·추가매수를 막는다. 전날부터 보유 중이면 09:00 시가에 매도(2026-11-26 변경). */}
           {downRecommendSymbols.length > 0 && (
             <div className="mb-4 p-4 bg-rose-500/5 border border-rose-500/20 rounded-xl">
               <p className="text-sm font-medium text-zinc-300 mb-1">
                 하락 예상 종목
                 <span className="ml-2 text-xs text-rose-400">{downRecommendSymbols.length}개</span>
               </p>
-              <p className="text-xs text-zinc-500 mb-3">오늘은 이 종목들의 신규 매수와 추가 매수를 모든 세션에서 하지 않습니다. 보유 중인 종목의 매도는 평소 규칙대로 진행됩니다.</p>
+              <p className="text-xs text-zinc-500 mb-3">오늘은 이 종목들의 신규 매수와 추가 매수를 모든 세션에서 하지 않습니다. 전날부터 보유 중인 종목은 09:00 시가에 매도합니다.</p>
               <div className="flex flex-wrap gap-2">
                 {downRecommendSymbols.map((r) => {
                   const mySessions = sessionList.filter(s => s.symbol === r.symbol);
@@ -1175,6 +1176,9 @@ export default function Live() {
             }
           </button>
         </div>}
+
+        {/* 장전 시간외 매수(2026-11-27) — 중·강·매우강 상승 추천을 전일 종가로 사서 시가에 매도(실전 전용) */}
+        {!isAdmin && <PremarketCard />}
 
         {/* 실시간 급상승 — KIS 등락률 순위(조회 전용, ON/OFF는 누르는 즉시 저장) */}
         <RealtimeGainersCard sessionList={sessionList} />
